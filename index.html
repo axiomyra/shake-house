@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shake House: same earthquake, two houses</title><meta name="description" content="Choose how a small brick house is built, start the earthquake and see which house is still standing.">
+<style>
+@font-face{font-family:Out;font-weight:400;src:url(fonts/Outfit-Regular.ttf)}@font-face{font-family:Out;font-weight:700;src:url(fonts/Outfit-Bold.ttf)}
+:root{--sky:#cfe4ea;--ink:#12302f;--blue:#1746d1;--clay:#b4532f}*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--sky);color:var(--ink);font:17px/1.4 Out,Arial,sans-serif;display:grid;grid-template-rows:auto minmax(320px,1fr) auto}
+header{padding:20px 28px 0;display:flex;flex-wrap:wrap;gap:4px 32px;align-items:baseline}h1{font-size:clamp(28px,3.6vw,46px);line-height:1.05;margin:0;letter-spacing:-.02em}p{margin:0}
+#view{position:relative;min-height:0;overflow:hidden}canvas{display:block}.tag{position:absolute;top:12px;transform:translateX(-50%);text-align:center;font-weight:700;font-size:clamp(17px,2vw,25px);line-height:1.15;width:44%}.tag span{display:block;font-weight:400;font-size:17px;margin-top:3px}
+footer{background:#fff;padding:16px 28px 14px;display:grid;grid-template-columns:1.5fr 1fr auto;gap:12px 32px;align-items:center}fieldset{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:0 18px}legend{font-weight:700;padding:0 0 2px}fieldset label{display:flex;gap:10px;align-items:center;min-height:40px;cursor:pointer}input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue)}input[type=range]{width:100%;height:36px;accent-color:var(--clay)}
+button{font:700 20px Out,Arial;background:var(--clay);color:#fff;border:0;border-radius:40px;padding:0 30px;min-height:62px;cursor:pointer}button:hover{background:#8f3e20}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:3px}small{grid-column:1/4;font-size:14.5px}a{color:inherit}
+@media(max-width:820px){footer{grid-template-columns:1fr;padding:14px 16px}small{grid-column:1}header{padding:14px 16px 0}fieldset{grid-template-columns:1fr}body{height:auto;grid-template-rows:auto 400px auto}}
+</style><script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body>
+<header><h1>Same earthquake. Two houses.</h1><p>Choose how the right-hand house is built, then shake them both.</p></header>
+<div id="view"><div class="tag" style="left:26%" aria-live="polite">Plain brick<span id="s0"></span></div><div class="tag" style="left:74%" aria-live="polite">Your house<span id="s1"></span></div></div>
+<footer><fieldset id="parts"><legend>Build it with</legend></fieldset><label><b>Shaking: <span id="g"></span></b><input type="range" id="peak" min="10" max="100" step="5" value="35"><span id="need"></span></label><button id="go">Shake them</button>
+<small>A teaching model, not engineering advice. The house, the strengths and the earthquake are made up, and movement is drawn 40 times larger. Real houses need an engineer and your local building code. <a href="https://github.com/axiomyra/shake-house">Code and tests</a>. Made by <a href="https://www.axiomyra.workers.dev">Axiomyra</a>.</small></footer>
+<script src="quake.js"></script><script type="module">
+import * as THREE from 'three'; import { makeHouse, makeTable, makeDust } from './house.js';
+const $ = (i) => document.getElementById(i), view = $('view'), R = new THREE.WebGLRenderer({ antialias: true, alpha: true }); view.prepend(R.domElement); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.15;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 1, 100), sun = new THREE.DirectionalLight(0xfff0dc, 3.2); scene.add(new THREE.HemisphereLight(0xe8f6ff, 0xb39a7a, 1.7), sun, sun.target); sun.position.set(-9, 15, 11); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 10, bottom: -9, far: 45 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+$('parts').insertAdjacentHTML('beforeend', Object.entries(Quake.PARTS).map(([k, p]) => `<label><input type="checkbox" value="${k}" ${k === 'plinth' ? '' : 'checked'}>${p.label}</label>`).join(''));
+const slots = [-5.6, 5.6].map((x) => { const t = makeTable(), d = makeDust(); d.group.position.x = x; scene.add(t, d.group); return { x, table: t, dust: d }; }); let start = null, t = 0;
+const chosen = () => Object.fromEntries([...document.querySelectorAll('#parts input')].map((i) => [i.value, i.checked]));
+function build() { // new houses, back at the beginning
+  start = null; t = 0; const peak = $('peak').value / 100; $('g').textContent = peak.toFixed(2) + ' g'; $('need').textContent = peak < .2 ? 'Light damage is possible' : peak < .4 ? 'Strong' : peak < .7 ? 'Very strong' : 'Extreme'; $('go').textContent = 'Shake them';
+  [{}, chosen()].forEach((p, i) => { const s = slots[i]; if (s.house) { scene.remove(s.house.group); s.house.dispose(); } s.run = Quake.shake(p, peak); s.house = makeHouse(s.run, p); s.house.group.userData.x = s.x; scene.add(s.house.group); }); frame();
+}
+function frame() { slots.forEach((s, i) => { s.house.update(t); s.table.position.x = s.house.group.position.x; s.dust.update(s.run.fell === null ? 0 : t - s.run.fell); $('s' + i).textContent = t === 0 ? 'Ready' : s.run.fell !== null && t >= s.run.fell ? 'Fallen after ' + s.run.fell.toFixed(1) + ' seconds' : t >= Quake.LENGTH ? s.run.label : s.run.cracked !== null && t >= s.run.cracked ? 'Cracking' : 'Shaking'; }); R.render(scene, cam); }
+function tick() { if (start === null) return; t = Math.min(Quake.LENGTH, (performance.now() - start) / 1000); frame(); if (t < Quake.LENGTH) requestAnimationFrame(tick); else { start = null; $('go').textContent = 'Shake again'; } }
+$('go').onclick = () => { build(); start = performance.now(); $('go').textContent = 'Start over'; tick(); }; $('peak').oninput = build; $('parts').onchange = build;
+function size() { const w = view.clientWidth, h = view.clientHeight; R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(w, h); cam.aspect = w / h; const k = Math.max(0.62, 1.75 / cam.aspect); cam.position.set(0, 9 * k, 27 * k); cam.lookAt(0, 0.9, 0); cam.updateProjectionMatrix(); if (slots[0].house) frame(); } addEventListener('resize', size); size(); build();
+window.shakeHouse = { get t() { return t; }, set t(v) { start = null; t = v; frame(); }, slots };
+</script></body></html>
